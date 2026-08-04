@@ -1,0 +1,191 @@
+==============================================================================
+ SAFESPEAK FRONTEND — CODEBASE CONTEXT
+ Read this FIRST at the start of every session. Keep it updated (see RULES).
+ Last verified against the repo: 2026-08-04
+==============================================================================
+
+------------------------------------------------------------------------------
+1. WHAT THIS PROJECT IS
+------------------------------------------------------------------------------
+SafeSpeak is a Next.js 15 (App Router) frontend for ANONYMOUS, TRAUMA-INFORMED
+incident reporting in Australia — racism, domestic violence, cyber scams, and
+migrant challenges.
+
+It is a FRONTEND ONLY. No backend, DB, or API routes live here. Browser code
+talks to SAME-ORIGIN /api/... paths; Next.js rewrites those to a separate
+Express + TypeScript backend, which privately delegates model/embedding work to
+a FastAPI AI agent. See next.config.mjs rewrites.
+
+Non-negotiable product constraints (these shape every decision):
+  - Users may be in physical danger while using the app. Quick Exit, covert
+    mode (app disguises itself as a Calculator), 000, and 1800RESPECT are
+    PERSISTENT safety controls, not decorative. Never design a flow that traps
+    a user, delays an exit, or makes leaving harder.
+  - Trauma-informed by default: no dark patterns, no urgency manipulation, no
+    guilt copy, no forced disclosure. User controls pace, disclosure, anonymity.
+  - Consent is a product primitive, not a checkbox. src/lib/consent.ts gates AI
+    processing, cloud sync, agency sharing, transcription, evidence retention.
+    Nothing is processed/shared without an explicit consent flag.
+  - Dual identity: users may be AUTHENTICATED or ANONYMOUS (X-SafeSpeak-Session
+    header). Every feature must work for both, or degrade explicitly + kindly.
+  - Information-only: NOT a crisis service, gives no legal advice. Disclaimers
+    are part of the design.
+  - Accessibility + low-literacy/ESL users are CORE. i18n (en/es), interpreter
+    guidance, plain language are first-class. Target WCAG 2.2 AA.
+
+------------------------------------------------------------------------------
+2. STACK
+------------------------------------------------------------------------------
+  - Next.js 15 App Router, React 19, TypeScript (strict).
+  - Tailwind 3 + @nextui-org/react (NextUI), next-themes, tailwind-merge,
+    class-variance-authority, tailwindcss-animate.
+  - Animation: framer-motion / motion, plus react-three-fiber + drei + three
+    (3D "orb"/sphere assistant avatars).
+  - i18n: i18next + react-i18next (en/es). Strings live in src/lib/i18n.ts.
+  - Icons: @tabler/icons-react, lucide-react.
+  - Maps: leaflet + react-leaflet (optional Google Maps key).
+  - Markdown: react-markdown + remark-gfm + rehype-sanitize.
+  - Tests: Playwright e2e (tests/e2e/*.spec.ts) + a markdown/encoding unit test.
+  - Package managers: repo has bun.lock, pnpm-lock.yaml, package-lock.json.
+    README uses pnpm. dev script uses a custom node runner (see COMMANDS).
+
+------------------------------------------------------------------------------
+3. ARCHITECTURE & DATA FLOW
+------------------------------------------------------------------------------
+  - Path alias: @/*  ->  src/*
+  - ALL backend traffic is SAME-ORIGIN via Next rewrites. Never hardcode a
+    backend/localhost URL in browser code.
+      next.config.mjs rewrites:
+        /api/v1/:path*   -> {SAFESPEAK_BACKEND_ORIGIN}/api/v1/:path*
+        /api/auth/:path* -> {SAFESPEAK_BACKEND_ORIGIN}/api/auth/:path*
+  - Every API call goes through apiRequest in src/lib/api.ts, which returns a
+    { success, message, data } envelope. Use the api.ts helpers instead of
+    reading process.env directly (process.env is lint-banned in browser code).
+  - Env (.env.example):
+        NEXT_PUBLIC_API_BASE_URL=/api/v1
+        NEXT_PUBLIC_AI_AGENT_API_BASE_URL=http://localhost:8000/api/v1
+        SAFESPEAK_BACKEND_ORIGIN=http://localhost:5000
+        NEXT_PUBLIC_GOOGLE_MAPS_API_KEY=   (optional)
+
+------------------------------------------------------------------------------
+4. ROUTES (src/app)
+------------------------------------------------------------------------------
+  /                       landing page (app/page.tsx)
+  /login /register        auth
+  /forgot-password /reset-password
+  /auth/callback
+  /dashboard              MAIN app. ONE route driven by ?view= query param.
+                          Entry: app/dashboard/page.tsx + dashboard-home-screen.
+                          Topic routing centralized in
+                          src/lib/dashboard-card-flows.ts.
+                          NOTE: app/dashboard/layout.tsx currently BYPASSES
+                          RequireUserAuth — treat dashboard as *intended* to be
+                          authenticated when reasoning about flows.
+  /dashboard/explorer /reports /notifications /settings
+  /profile /admin /guestbook /neutral
+  /privacy-policy /terms-conditions
+  /test-orb               dev/test page for the 3D orb avatar
+
+------------------------------------------------------------------------------
+5. KEY DIRECTORIES
+------------------------------------------------------------------------------
+  src/lib/         business logic + API clients (see below)
+  src/components/  UI. Subfolders: dashboard, chat, consent, safety, auth,
+                   landing, legal, ui, animate-ui, app-navbar, providers.
+  src/hooks/       use-consent-gate.ts, use-safespeak-profile.ts,
+                   use-system-theme.ts
+  src/types/       type decls (assets.d.ts)
+  tests/e2e/       Playwright specs
+  scripts/         start-next-dev.mjs custom dev runner
+
+  Notable src/lib files:
+    api.ts                    apiRequest + envelope (the ONE way to call backend)
+    consent.ts                consent primitive / gating (~12KB)
+    auth.ts                   auth (~13KB)
+    frontend-session.ts       anonymous X-SafeSpeak-Session handling
+    dashboard-card-flows.ts   dashboard ?view= topic routing (~13KB)
+    conversation-flow.ts      assistant conversation logic (~14KB)
+    i18n.ts                   ALL translations, single file (~92KB, oversized)
+    reports-client.ts, report-*.ts   incident reporting pipeline
+    scamshield-client.ts / scamshield-flow.ts   ScamShield (scam detection)
+    support-client.ts, smart-dialer.ts, safety.ts, evidence-client.ts,
+    rag-client.ts, ai-client.ts, notifications-client.ts, privacy-client.ts
+
+------------------------------------------------------------------------------
+6. CONVENTIONS (lint-enforced — do not violate)
+------------------------------------------------------------------------------
+  - kebab-case filenames (eslint-plugin-check-file).
+  - Double quotes, semicolons, prefer-template, prefer-arrow-callback.
+  - process.env BANNED outside allowlisted spots (n/no-process-env) — go
+    through src/lib/api.ts helpers.
+  - Prettier with sorted imports + sorted Tailwind classes.
+  - Keep new files under ~400 lines; decompose components that grow past that.
+  - Reuse before writing: shared logic -> src/lib, shared UI -> src/components.
+  - Accessibility pass before "done": semantic elements, labelled controls,
+    visible focus, keyboard path, contrast, prefers-reduced-motion, screen
+    reader announcements for dynamic content.
+  - Motion must respect prefers-reduced-motion and must NEVER delay Quick Exit
+    or an emergency action.
+
+------------------------------------------------------------------------------
+7. KNOWN PRESSURE POINTS (oversized / risky — improve when you touch them)
+------------------------------------------------------------------------------
+  - src/components/dashboard/dashboard-assistant-pages.tsx   (~113KB!)
+  - src/components/dashboard/dashboard-scam-shield-pages.tsx (~78KB)
+  - src/components/dashboard/dashboard-explorer-page.tsx     (~63KB)
+  - src/components/dashboard/dashboard-safety-pages.tsx      (~59KB)
+  - src/components/dashboard/dashboard-settings-pages.tsx    (~44KB)
+  - src/lib/i18n.ts (~92KB single file)
+  - app/dashboard/layout.tsx bypasses RequireUserAuth (see routes note).
+  Leave these better-decomposed than you found them, but never bundle a large
+  refactor into an unrelated change without saying so.
+
+------------------------------------------------------------------------------
+8. COMMANDS
+------------------------------------------------------------------------------
+  Dev:     npm run dev            (node scripts/start-next-dev.mjs, port 3000)
+           npm run dev:e2e        (port 3130, used by Playwright)
+  Build:   npm run build
+  Lint:    npm run lint           (RUN before calling work done)
+  Format:  npm run format         (prettier src/ --write)
+  E2E:     npm run test:e2e       (playwright test)
+
+------------------------------------------------------------------------------
+9. THE "KHAN" AGENT
+------------------------------------------------------------------------------
+  .claude/agents/khan.md defines KHAN — a product-engineering subagent scoped to
+  THIS project. Use it for product thinking, premium UI, design systems, motion,
+  and accessibility work (not for one-line fixes or plain bug triage). Its
+  WORKING PROTOCOL: ground in real code first -> state the problem -> name the
+  departments engaged -> design WITH the constraints (consent, anon session,
+  Quick Exit, disclaimers, i18n) -> reuse before writing -> a11y pass -> verify
+  with lint/Playwright -> report honestly.
+
+------------------------------------------------------------------------------
+10. RULES FOR THIS FILE
+------------------------------------------------------------------------------
+  - This is the source of truth for "what is this codebase". Read it at the
+    start of every session.
+  - WHEN YOU CHANGE THE CODEBASE in a way that makes anything above wrong or
+    incomplete (new route, new lib client, changed conventions, a pressure
+    point fixed/created, stack change), UPDATE THIS FILE in the same task and
+    bump the "Last verified" date at the top.
+  - Keep it terse and factual. It is a map, not a changelog.
+
+------------------------------------------------------------------------------
+11. SESSION / USAGE-LIMIT PROGRESS PROTOCOL
+------------------------------------------------------------------------------
+  Requirement from the user: when the 5-hour usage limit reaches ~90%, STOP all
+  work immediately and write current + planned progress to PROGRESS.txt.
+
+  IMPORTANT HONEST LIMITATION: the assistant has NO tool or hook that reports
+  the live 5-hour usage percentage, so it cannot auto-trigger at exactly 90%.
+  Best-effort protocol instead:
+    - If the harness surfaces ANY usage/rate-limit warning, or the user says a
+      limit is near, IMMEDIATELY stop and write/refresh PROGRESS.txt, then stop.
+    - PROGRESS.txt must contain: (a) date/time, (b) what was being done,
+      (c) exact current state (files touched, what compiles/passes), (d) the
+      next concrete steps to resume, (e) any blockers/decisions pending.
+    - On a fresh session, if PROGRESS.txt exists and is unfinished, read it
+      first and resume from "next steps".
+==============================================================================
